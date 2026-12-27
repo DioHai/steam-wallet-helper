@@ -8,9 +8,10 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 import feed,liquidity
 import monitor,ranking,json
-import orderbook,walletfx
+import orderbook,walletfx,journal
 from fastapi.middleware.gzip import GZipMiddleware
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+app.include_router(journal.router)
 app.add_middleware(GZipMiddleware,minimum_size=1500,compresslevel=3)
 @app.middleware('http')
 async def local(req:Request,handler):
@@ -45,5 +46,6 @@ def refresh():
  return {'started':True}
 app.mount('/',StaticFiles(directory=root/'public',html=True))
 if __name__=='__main__':
+ threading.Thread(target=journal.poll,daemon=True).start()
  threading.Thread(target=monitor.main,daemon=True).start()
  uvicorn.run(app,host='127.0.0.1',port=8765,access_log=False)

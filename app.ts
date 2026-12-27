@@ -16,6 +16,12 @@ function estimate(cost:number,gross:number){
  if(!Number.isSafeInteger(cost)||cost<=0||!net)return null
  return {gross,net,fee:gross-net,ratio:Math.round(cost*10000/net)/100,saving:net-cost}
 }
+function targetPrices(cost:number,sale:number,percent:number){
+ const bp=Math.round(percent*100)
+ if(!Number.isFinite(bp)||bp<1||bp>10000)return null
+ const need=Math.ceil(cost*10000/bp)
+ return {cap:Math.floor(proceeds(sale)*bp/10000),floor:need+Math.max(1,Math.floor(need/20))+Math.max(1,Math.floor(need/10))}
+}
 function mergeQuote(r:any,b:any,now:number){
  if(!b?.fx?.rate)return r
  const convert=(v:number)=>v?estimate(r.cost,Math.round(v*b.fx.rate+1e-8)):null
@@ -67,6 +73,25 @@ createApp({setup(){
  const calc=computed(()=>estimate(Math.round(Number(costInput.value)*100),Math.round(Number(saleInput.value)*100)))
  const ratioLabel=(r:any)=>r?r.ratio.toFixed(2)+'%':'—'
  const usd=(v:number)=>v?'$'+(v/100).toFixed(2):'—'
+ const targetPct=ref(80),favOnly=ref(false),maxMiss=ref(''),saved=ref([]),storageWarning=ref(''),badOnly=ref(false)
+ const favoritesKey='wallet.watch.v1'
+ try{
+  const ids=JSON.parse(localStorage.getItem(favoritesKey)||'[]')
+  if(Array.isArray(ids))saved.value=ids.filter((id:any)=>typeof id==='string')
+ }catch{storageWarning.value='本地存储不可用，自选仅在当前页面有效'}
+ function star(name:string){
+  saved.value=saved.value.includes(name)?saved.value.filter((id:string)=>id!==name):[...saved.value,name]
+  try{localStorage.setItem(favoritesKey,JSON.stringify(saved.value));storageWarning.value=''}
+  catch{storageWarning.value='保存失败，自选仅在当前页面有效'}
+ }
+ const target=computed(()=>targetPrices(Math.round(+costInput.value*100),Math.round(+saleInput.value*100),+targetPct.value))
+ const pct=(v:any)=>v==null?'—':v.toFixed(1)+'%'
+ function fillCalc(r:any){
+  costInput.value=(r.cost/100).toFixed(2)
+  saleInput.value=r.steam.sellPrice.toFixed(2)
+  tab.value=0;window.scrollTo({top:0,behavior:'smooth'})
+ }
+ const exitDay=(d:string)=>new Date(Date.parse(d+'T00:00:00Z')+7*86400000).toISOString().slice(0,10)
  const tab=ref(0),search=ref(''),kind=ref('全部'),fresh=ref(false),selected=ref(''),game=ref(298),wallet=ref(0),limit=ref(30),drop=ref(5),sort=ref('score')
  const strict=ref(false),meta=ref({}),page=ref(1),gunOnly=ref(false),curve=ref([]),loading=ref(false)
  const minPrice=ref(1),maxPrice=ref(''),minSold=ref(20),maxVol=ref(8),auto=ref(true),balanced=ref(true)
@@ -76,7 +101,7 @@ createApp({setup(){
  const good=(r:any)=>age(r.steam)>=0&&age(r.steam)<=3600&&age(r.buy)>=0&&age(r.buy)<=900
  const known=(r:any)=>r.sold!=null&&now.value>=r.soldAt&&now.value-r.soldAt<48*3600
  const score=(r:any)=>!known(r)||r.vol==null?null:Math.round(100*(.50*Math.max(0,Math.min(1,(100-r.ratio)/30))+.25*Math.min(1,Math.log10(1+r.sold)/4)+.25*Math.max(0,1-r.vol/10)))
- const pool=computed(()=>rows.value.filter((r:any)=>(!gunOnly.value||r.gun)&&r.cost>=Math.round(+minPrice.value*100)+(strict.value?1:0)&&(!maxPrice.value||r.cost<=Math.round(+maxPrice.value*100))&&(!+minSold.value||(known(r)&&r.sold>=+minSold.value))&&(maxVol.value===''||(r.vol!=null&&r.vol<=+maxVol.value))))
+ const pool=computed(()=>rows.value.filter((r:any)=>(!favOnly.value||saved.value.includes(r.name))&&(maxMiss.value===''||(r.missRate!=null&&r.missRate<=+maxMiss.value))&&(!gunOnly.value||r.gun)&&r.cost>=Math.round(+minPrice.value*100)+(strict.value?1:0)&&(!maxPrice.value||r.cost<=Math.round(+maxPrice.value*100))&&(!+minSold.value||(known(r)&&r.sold>=+minSold.value))&&(maxVol.value===''||(r.vol!=null&&r.vol<=+maxVol.value))))
  const onlyReady=ref(false)
  function reason(r:any){
   if(!known(r))return '销量缺失或过期'
@@ -108,12 +133,12 @@ createApp({setup(){
  })
  const valid=computed(()=>list.value.filter(good))
  const eligible=computed(()=>(mode.value==="bid"&&tab.value===2?pool.value.map(bidRow).filter(Boolean):pool.value).filter((r:any)=>!reason(r)).map((r:any)=>({...r,penalty:balanced.value?Math.round(r.net*(.005*r.vol+.05*(1-Math.min(1,Math.log10(1+r.sold)/4)))):0})))
- const all=()=>{onlyReady.value=false;strict.value=false;gunOnly.value=false;minPrice.value=0;maxPrice.value='';minSold.value=0;maxVol.value='';fresh.value=false;kind.value='全部';search.value=''}
+ const all=()=>{favOnly.value=false;maxMiss.value='';onlyReady.value=false;strict.value=false;gunOnly.value=false;minPrice.value=0;maxPrice.value='';minSold.value=0;maxVol.value='';fresh.value=false;kind.value='全部';search.value=''}
  const preset=()=>{all();strict.value=true;gunOnly.value=true;minPrice.value=10;minSold.value=20;maxVol.value=8;sort.value='score'}
  const defaults=()=>{all();minPrice.value=1;minSold.value=20;maxVol.value=8;sort.value='score'}
  const pages=computed(()=>Math.max(1,Math.ceil(list.value.length/40)))
  const visible=computed(()=>list.value.slice((page.value-1)*40,page.value*40))
- watch([minPrice,maxPrice,minSold,maxVol,strict,gunOnly,onlyReady,kind,search,sort,fresh],()=>page.value=1)
+ watch([favOnly,maxMiss,minPrice,maxPrice,minSold,maxVol,strict,gunOnly,onlyReady,kind,search,sort,fresh],()=>page.value=1)
  watch(pages,()=>page.value=Math.min(page.value,pages.value))
  const excluded=computed(()=>{
    const count=[0,0,0,0]
@@ -136,15 +161,16 @@ createApp({setup(){
    if(!terms.length)return rows.value
    return rows.value.filter((r:any)=>{const key=aliases(r);return terms.every((t:string)=>key.includes(t))})
  })
+ const historyRows=computed(()=>curve.value.filter((h:any)=>!badOnly.value||h[1]>=100).slice().reverse())
  const suggestions=computed(()=>matches.value.slice(0,8))
  function pick(r:any){if(!r)return;selected.value=r.name;query.value='';position.value=0}
  function move(delta:number){const n=suggestions.value.length;if(n)position.value=(position.value+delta+n)%n}
  watch(query,()=>position.value=0)
  const active=computed(()=>rows.value.find((r:any)=>r.name==selected.value)||valid.value[0]||rows.value[0])
- const need=computed(()=>Math.round((Number(game.value)-Number(wallet.value))*100))
+ const need=computed(()=>Math.round(Number(game.value)*100)-Math.round(Number(wallet.value)*100))
  let cached='',lastPlan:any
  const result=computed(()=>{
-  if(tab.value!==2)return null
+  if(tab.value!==2||+wallet.value<0||+game.value<0)return null
   const key=JSON.stringify([mode.value,need.value,limit.value,drop.value,eligible.value.map((r:any)=>[r.name,r.cost,r.net,r.buy.sellCount,r.buy.platform,r.penalty,r.steam.updateTime])])
   if(key!==cached){lastPlan=plan(eligible.value,need.value,+limit.value,+drop.value);cached=key}
   return lastPlan
@@ -160,6 +186,7 @@ createApp({setup(){
   catch{status.value='本地服务未连接'}
  }
  async function refresh(){status.value='更新多平台报价';try{await fetch('/refresh',{method:'POST'});setTimeout(load,4200)}catch{status.value='更新失败'}}
+ watch(()=>active.value?.name,()=>badOnly.value=false)
  const book=computed(()=>checks.value[active.value?.name])
  async function verify(row:any=active.value){
   if(pending.value||!row?.name)return
@@ -207,6 +234,6 @@ createApp({setup(){
   }finally{if(id===sequence){loading.value=false;nextTick(plot)}}
  })
  onMounted(()=>{load();window.addEventListener('resize',()=>chart?.resize());setInterval(()=>{now.value=Date.now()/1000;if(busy.value)load()},3000);setInterval(()=>{if(!busy.value&&!document.hidden)load()},30000)})
- return {checks,lastName,last,err,mode,costInput,saleInput,calc,ratioLabel,usd,query,position,matches,suggestions,pick,move,verify,book,pending,complete,age,health,stamp,steamLink,onlyReady,reason,strict,meta,page,pages,visible,defaults,curve,loading,excluded,gunOnly,minPrice,maxPrice,minSold,maxVol,auto,balanced,score,known,pool,eligible,coverage,next,toggle,all,preset,
+ return {...useJournal(tab,raw,plat),proceeds,targetPct,target,pct,maxMiss,saved,star,favOnly,fillCalc,storageWarning,badOnly,historyRows,exitDay,checks,lastName,last,err,mode,costInput,saleInput,calc,ratioLabel,usd,query,position,matches,suggestions,pick,move,verify,book,pending,complete,age,health,stamp,steamLink,onlyReady,reason,strict,meta,page,pages,visible,defaults,curve,loading,excluded,gunOnly,minPrice,maxPrice,minSold,maxVol,auto,balanced,score,known,pool,eligible,coverage,next,toggle,all,preset,
  tab,rows,active,selected,list,kind,search,sort,detail,status,updated,start,valid,fresh,best,refresh,countdown,busy,good,ago,plat,money,game,wallet,limit,drop,need,result}
 }}).mount('#app')

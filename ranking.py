@@ -53,12 +53,14 @@ def report():
   s=daily(cache.get(name+'STEAM',(0,[]))[1],today)
   b=daily(cache.get(name+p,(0,[]))[1],today)
   h=pairs(b,s,today)
+  missed=sum(point[1]>=100 for point in h)
   received=net(st['sellPrice'])
   if not received:continue
   backup=any(v['sellPrice']<best['sellPrice'] and now-(v.get('updateTime') or 0)>900 for v in offers)
   rows.append(dict(name=name,title=display(name),cn=CN.get(name,''),offers=offers,steam=st,buy=best,net=received,cost=round(best['sellPrice']*100),
       samples=len(h),avg=round(statistics.mean(a[1] for a in h),2) if h else None,
       ratio=round(best['sellPrice']*10000/received,2),case=name.endswith(' Case'),gun=universe.gun(name),
+      missed=missed,missRate=100*missed/len(h) if h else None,
       sold=sold,soldAt=seen,vol=liquidity.volatility(s,today),backup=backup))
  return dict(rows=sorted(rows,key=lambda r:r['ratio']),watched=len(watch),volumeCount=volumeCount,priceCount=priceCount,openat=openat,
     guns=sum(map(universe.gun,watch)),auto=cache.get('running',(0,True))[1],updated=stamp,

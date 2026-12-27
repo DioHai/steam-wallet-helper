@@ -1,7 +1,7 @@
 const fs=require('fs'),ts=require('typescript')
 fs.copyFileSync('node_modules/vue/dist/vue.global.prod.js','public/vue.js')
 fs.copyFileSync('node_modules/echarts/dist/echarts.min.js','public/echarts.js')
-const out=ts.transpileModule(fs.readFileSync('app.ts','utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2020},reportDiagnostics:true})
+const out=ts.transpileModule(fs.readFileSync('app.ts','utf8')+'\n'+fs.readFileSync('ledger.ts','utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2020},reportDiagnostics:true})
 if(out.diagnostics.length)throw new Error('TypeScript syntax error')
 fs.writeFileSync('public/app.js',out.outputText)
 const vm=require('vm'),ctx={Vue:{createApp:()=>({mount(){}})}}

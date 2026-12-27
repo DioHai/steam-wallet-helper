@@ -1,4 +1,6 @@
 let fs=require('fs'),vm=require('vm'),c={}
+const storage=new Map()
+c.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}
 vm.runInNewContext(fs.readFileSync('public/vue.js','utf8'),c)
 let t=fs.readFileSync('public/index.html','utf8').split('v-cloak>')[1].split('</main>')[0]
 c.document={createElement:()=>({set innerHTML(v){this.textContent=v;this.children=[{getAttribute:()=>v.split('"')[1]}]}})}
@@ -11,6 +13,25 @@ let a=c.Vue.proxyRefs(c.app);a.rows=d.rows
 for(let i=0;i<3;i++){a.tab=i;console.log(i,render(a,[]).children.length)}
 console.log(a.result?.items.map(v=>[v.r.title,v.num]))
 const assert=require('assert')
+for(const pct of [50,70,79.99,80,90,100]){
+ for(const cost of [1,2,6,10,19,20,100,123,1000,7289]){
+  const {cap,floor}=c.targetPrices(cost,11500,pct)
+  assert.equal(cap,Math.round(100*pct))
+  assert(c.proceeds(floor)*Math.round(pct*100)>=cost*10000)
+  assert(c.proceeds(floor-1)*Math.round(pct*100)<cost*10000)
+ }
+}
+a.all()
+const first=d.rows[0]
+a.star(first.name);a.favOnly=true
+assert.equal(a.pool.length,1)
+assert.equal(JSON.parse(storage.get('wallet.watch.v1'))[0],first.name)
+a.star(first.name);assert.equal(a.pool.length,0)
+a.favOnly=false;a.maxMiss=0
+assert(a.pool.every(r=>r.missed===0))
+a.defaults()
+assert.equal(a.exitDay('2026-12-29'),'2027-01-05')
+console.log('target, favorites, zero threshold, date passed')
 a.tab=1
 for(const [query,name] of [['红线 久经','AK-47 | Redline (Field-Tested)'],['AK47 表面淬火','AK-47 | Case Hardened (Field-Tested)'],['Recoil','Recoil Case'],['反冲','Recoil Case']]){
  a.query=query

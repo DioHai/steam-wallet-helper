@@ -1,22 +1,30 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>折算 · Steam 挂刀助手</title><link rel="stylesheet" href="style.css">
 <body><main id="app" v-cloak>
 <header><b class="brand"><svg width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#62edc8"/><path d="M6 11h12l-6 10h14M20 6l-4 7m-1 6-4 7" fill="none" stroke="#0c2126" stroke-width="3"/></svg>折算 <small>STEAM</small></b>
-<nav><button v-for="(t,i) in ['挂刀排行','七天回测','余额推荐']" :class="{on:tab===i}" @click="tab=i">{{t}}</button></nav><span class="tag">● 本地运行</span></header>
-<section class="bar"><div><h1>{{['挂刀排行榜','持有七天后卖出','目标余额推荐'][tab]}}</h1><small>SteamDT + OpenSkin · 最近批次 {{updated?new Date(updated*1000).toLocaleString('zh-CN'):'暂无报价'}} · {{status}}</small></div><div class="actions"><button class="switch" @click="toggle">{{auto?'自动刷新已开':'自动刷新已关'}} · 分批</button><button @click="refresh" :disabled="busy||countdown>0">↻　{{busy?'同步中':countdown?countdown+' 秒':'更新下一批'}}</button></div></section>
+<nav><button v-for="(t,i) in ['挂刀排行','七天回测','余额推荐','到价提醒','交易记录']" :class="{on:tab===i}" @click="tab=i">{{t}}<sup v-if="i===3&&unread.length"> {{unread.length}}</sup></button></nav><span class="tag">● 本地运行</span></header>
+<button v-if="unread.length&&tab!==3" class="notice" @click="tab=3">● {{unread.length}} 条未读 · {{title(unread[0].name)}}　{{unread[0].text}}　查看 ›</button>
+<section class="bar"><div><h1>{{['挂刀排行榜','持有七天后卖出','目标余额推荐','到价与解锁提醒','交易记录与解锁倒计时'][tab]}}</h1><small>SteamDT + OpenSkin · 最近批次 {{updated?new Date(updated*1000).toLocaleString('zh-CN'):'暂无报价'}} · {{status}}</small></div><div class="actions"><button class="switch" @click="toggle">{{auto?'自动刷新已开':'自动刷新已关'}} · 分批</button><button @click="refresh" :disabled="busy||countdown>0">↻　{{busy?'同步中':countdown?countdown+' 秒':'更新下一批'}}</button></div></section>
 <section v-if="tab===0" class="panel manual">
 <div><h2>挂刀计算器</h2><small>人民币 · 单件含费售价</small></div>
 <label>实际购买价（元）<input type="number" v-model="costInput" placeholder="例如 70" min="0.01" step="0.01"></label>
 <label>Steam 出售价（元）<input type="number" v-model="saleInput" placeholder="例如 115" min="0.03" step="0.01"></label>
 <div><small>预计到账 · 手续费</small><b>{{calc?money(calc.net)+' · '+money(calc.fee):'—'}}</b></div>
 <div aria-live="polite"><small>挂刀比例</small><b :class="calc&&calc.ratio>=100?'amber':'green'">{{ratioLabel(calc)}}</b><small v-if="calc">{{calc.saving>=0?'节省 ':'多花 '}}{{money(Math.abs(calc.saving))}}</small></div>
+<div class="targetbar"><label>目标比例 ≤ <input type="number" min="0.01" max="100" step="1" v-model="targetPct"> %</label>
+<span>最多可花 <b>{{target&&saleInput>=0.03?money(target.cap):'—'}}</b></span>
+<span>Steam 至少卖到 <b>{{target&&costInput>=0.01?money(target.floor):'—'}}</b></span>
+<span v-if="target&&calc" :class="Math.round(costInput*100)<=target.cap?'green':'amber'">{{Math.round(costInput*100)<=target.cap?'已达到目标':'买入价还需降低 '+money(Math.round(costInput*100)-target.cap)}}</span>
+<small v-if="!target" class="amber">请输入 0.01 到 100 的比例</small></div>
 </section>
-<section v-if="tab!==1" class="panel criteria">
-<div class="summary"><b>筛选范围</b><span>监控 {{meta.watched||0}} 件 · 枪皮 {{meta.guns||0}} 件 · 已有双边报价 {{rows.length}} 件</span><button @click="defaults">默认 · 1 元起</button><button @click="preset">枪皮 ＞ 10 元</button><button @click="all">查看全部</button></div>
+<section v-if="tab===0||tab===2" class="panel criteria">
+<div class="summary"><b>筛选范围</b><span>监控 {{meta.watched||0}} 件 · 枪皮 {{meta.guns||0}} 件 · 已有双边报价 {{rows.length}} 件</span><button :aria-pressed="favOnly" @click="favOnly=!favOnly" :class="{favOn:favOnly}">{{favOnly?'★ 仅看自选':'☆ 自选'}} · {{saved.length}}</button><button @click="defaults">默认 · 1 元起</button><button @click="preset">枪皮 ＞ 10 元</button><button @click="all">查看全部</button></div>
+<p class="amber" v-if="storageWarning">{{storageWarning}}</p>
 <div class="ranges">
 <label>买入价下限（元） <select class="cmp" v-model="strict"><option :value="false">≥</option><option :value="true">＞</option></select><input type="number" step="0.01" min="0" placeholder="不限" v-model.number="minPrice"></label>
 <label>买入价上限（元）<input type="number" step="0.01" min="0" placeholder="不限" v-model.number="maxPrice"></label>
 <label>Steam 24h 成交 ≥ 件<input type="number" min="0" placeholder="不限" v-model.number="minSold"></label>
-<label>30 日日波动率 ≤ %<input type="number" step="0.1" min="0" placeholder="不限" v-model.number="maxVol"></label>
+<label>日波动率 ≤ %<input type="number" step="0.1" min="0" placeholder="不限" v-model.number="maxVol"></label>
+<label title="历史挂刀比例达到或超过 100% 的配对占比">未省钱占比 ≤ %<input type="number" min="0" max="100" placeholder="不限" v-model.number="maxMiss"></label>
 </div>
 <small><label><input type="checkbox" v-model="gunOnly"> 仅枪械皮肤</label>　优先时效内最低价 · 排行和推荐共用 · {{auto?(busy?'同步中':status==='已同步'?'下一批 '+(meta.cursor+1)+' / 10 · 约 '+next+' 秒':'自动更新暂停，请检查状态'):'已暂停自动更新'}}</small>
 <div v-if="tab===2" class="quick"><b>卖出方式</b><button :class="{chosen:mode==='ask'}" @click="mode='ask'">按最新在售价</button><button :class="{chosen:mode==='bid'}" @click="mode='bid'">按最高求购价</button><small>求购模式仅使用本页已核价且未过期的订单簿，数量受最高求购档限制。</small></div>
@@ -32,7 +40,7 @@
 <template v-if="tab===0">
 <div class="cards"><article class="hero"><small>时效内最低比例</small><strong>{{best?best.ratio+'%':'—'}}</strong>{{best?.title||'请刷新报价'}}</article><article><small>时效内报价</small><strong>{{valid.length}} <em>共 {{rows.length}} 件</em></strong>第三方 15 分钟内 · Steam 60 分钟内</article><article><small>每 100 元余额预计节省</small><strong>{{best?money(10000-best.ratio*100):'—'}}</strong>按最低比例估算，未计滑点</article></div>
 <div class="quick"><button :class="{chosen:onlyReady}" @click="onlyReady=!onlyReady">{{onlyReady?'✓ ':''}}只看可推荐 · {{eligible.length}}</button><span>24h 成交下限</span><button v-for="n in [20,50,100,500]" :class="{chosen:minSold===n}" @click="minSold=n">{{n}} 件</button><span>支持中英文名称和磨损搜索</span></div>
-<section class="filters"><input v-model="search" placeholder="搜索饰品、平台…" type="search"><select v-model="kind"><option>全部</option><option>武器箱</option><option>枪械</option></select><select v-model="sort"><option value="score">综合优先</option><option value="sold">成交量 ↓</option><option value="vol">波动率 ↑</option><option value="ratio">当前比例 ↑</option><option value="avg">回测均值 ↑</option><option value="cost">买入价格 ↑</option></select><label><input type="checkbox" v-model="fresh"> 仅看时效内</label></section>
+<section class="filters"><input v-model="search" placeholder="搜索饰品、平台…" type="search"><select v-model="kind"><option>全部</option><option>武器箱</option><option>枪械</option></select><select v-model="sort"><option value="score">综合优先</option><option value="sold">成交量 ↓</option><option value="vol">波动率 ↑</option><option value="ratio">当前比例 ↑</option><option value="missRate">未省钱占比 ↑</option><option value="avg">回测均值 ↑</option><option value="cost">买入价格 ↑</option></select><label><input type="checkbox" v-model="fresh"> 仅看时效内</label></section>
 <small>核价仅向 <a href="https://skinpricer.com/api-docs/cs2-steam-order" target="_blank" rel="noreferrer">SkinPricer</a> 查询所选公开品名，按 <a href="https://marketdb.info/api" target="_blank" rel="noreferrer">MarketDB 社区市场汇率</a> 折算。结果在当前页面内保留，超过 60 分钟不参与推荐。</small>
 <section class="panel pad last" v-if="last">
 <div class="actions"><b>{{last.title}}</b><span v-if="pending">核价中…</span><span v-if="err" class="amber">{{err}}</span><button @click="mode='ask';tab=2">查看余额推荐 →</button></div>
@@ -41,17 +49,17 @@
 <span>最高求购 {{last.bid?money(last.bid.gross):'—'}} · 到账 {{last.bid?money(last.bid.net):'—'}} <b>{{ratioLabel(last.bid)}}</b></span>
 </div><small>SkinPricer 原价 {{usd(last.checked.ask)}} / {{usd(last.checked.bid)}} · 订单簿 {{stamp(last.checked.updateTime)}} · 1 美元 ≈ {{last.checked.fx.rate}} 元 · 汇率日期 {{stamp(last.checked.fx.stamp)}}{{last.checked.fx.fallback?'（缓存）':''}}</small>
 <p :class="{amber:!last.ok}">{{!last.ok?'报价过期或异常，未采用':last.used?'已采用较新的 SkinPricer 在售价':'保留较新的 SteamDT 在售价'}} · {{reason(last)||'仍须满足当前筛选和预算条件'}}</p></template></section>
-<div class="panel scroll"><table><thead><tr><th>饰品 · {{list.length}}</th><th>评分</th><th>24h 成交</th><th>日波动</th><th>买入平台</th><th>买入价</th><th>Steam 在售价</th><th>在售比例</th><th>最高求购</th><th>求购比例</th><th>核价</th><th>回测均值</th><th>报价年龄</th></tr></thead>
-<tbody><tr v-for="r in visible" @click="detail(r)"><td><b><i>{{r.case?'箱':'枪'}}</i>{{r.title}}</b><small class="why" :class="reason(r)?'muted':'green'">{{reason(r)||'可推荐'}}</small></td><td class="green">{{score(r)??'—'}}</td><td :title="r.soldAt?'数据源更新于 '+new Date(r.soldAt*1000).toLocaleString():'未覆盖'">{{known(r)?r.sold.toLocaleString():'—'}}<small v-if="known(r)" class="source">{{ago({updateTime:r.soldAt})}}前</small></td><td>{{r.vol==null?'—':r.vol.toFixed(2)+'%'}}</td><td>{{plat(r.buy.platform)}}<small class="source">{{r.buy.source||'SteamDT'}}</small></td><td>{{money(r.cost)}}</td><td>{{money(r.steam.sellPrice*100)}}<small class="source">{{r.used?'SkinPricer':'SteamDT'}} · 到账 {{money(r.net)}}</small></td><td :class="good(r)?'green':'muted'"><b>{{r.ratio}}%</b></td><td>{{r.bid?money(r.bid.gross):'—'}}<small class="source" v-if="r.bid">{{r.ok?'到账 '+money(r.bid.net):'已失效'}}</small></td><td>{{r.ok?ratioLabel(r.bid):'—'}}</td><td><button class="check" @click.stop="verify(r)" :disabled="pending">{{pending&&lastName===r.name?'查询中':r.checked?'重查':'核价'}}</button></td><td>{{r.avg?r.avg+'%':'—'}}</td><td :class="{amber:!good(r)}">{{ago(r.buy)}} · {{ago(r.steam)}}　›</td></tr></tbody></table><p v-if="!list.length">当前条件无匹配，试试「查看全部」或清空成交量和波动率门槛。</p></div>
+<div class="panel scroll"><table><thead><tr><th>饰品 · {{list.length}}</th><th>评分</th><th>24h 成交</th><th>日波动</th><th>买入平台</th><th>买入价</th><th>Steam 在售价</th><th>在售比例</th><th>最高求购</th><th>求购比例</th><th>核价</th><th>回测均值<br>未省钱占比</th><th>报价年龄</th></tr></thead>
+<tbody><tr v-for="r in visible" @click="detail(r)"><td><b><button class="fav" :aria-pressed="saved.includes(r.name)" @click.stop="star(r.name)" :title="saved.includes(r.name)?'移出自选':'加入自选'">{{saved.includes(r.name)?'★':'☆'}}</button>{{r.title}}</b><span class="rowActions"><button @click.stop="startEntry('alert',r)">提醒</button><button @click.stop="startEntry('trade',r)">记买入</button></span><small class="why" :class="reason(r)?'muted':'green'">{{reason(r)||'可推荐'}}</small></td><td class="green">{{score(r)??'—'}}</td><td :title="r.soldAt?'数据源更新于 '+new Date(r.soldAt*1000).toLocaleString():'未覆盖'">{{known(r)?r.sold.toLocaleString():'—'}}<small v-if="known(r)" class="source">{{ago({updateTime:r.soldAt})}}前</small></td><td>{{r.vol==null?'—':r.vol.toFixed(2)+'%'}}</td><td>{{plat(r.buy.platform)}}<small class="source">{{r.buy.source||'SteamDT'}}</small></td><td>{{money(r.cost)}}</td><td>{{money(r.steam.sellPrice*100)}}<small class="source">{{r.used?'SkinPricer':'SteamDT'}} · 到账 {{money(r.net)}}</small></td><td :class="good(r)?'green':'muted'"><b>{{r.ratio}}%</b></td><td>{{r.bid?money(r.bid.gross):'—'}}<small class="source" v-if="r.bid">{{r.ok?'到账 '+money(r.bid.net):'已失效'}}</small></td><td>{{r.ok?ratioLabel(r.bid):'—'}}</td><td><button class="check" @click.stop="verify(r)" :disabled="pending">{{pending&&lastName===r.name?'查询中':r.checked?'重查':'核价'}}</button></td><td>{{r.avg?r.avg+'%':'—'}}<small class="source" :class="{amber:r.missRate>=20}" :title="r.missed+' 组未省钱，共 '+r.samples+' 组'">{{pct(r.missRate)}}</small></td><td :class="{amber:!good(r)}">{{ago(r.buy)}} · {{ago(r.steam)}}　›</td></tr></tbody></table><p v-if="!list.length">当前条件无匹配，试试「查看全部」或清空成交量和波动率门槛。</p></div>
 <div class="pager"><button :disabled="page<=1" @click="page--">上一页</button><span>{{page}} / {{pages}} 页 · 共 {{list.length}} 件</span><button :disabled="page>=pages" @click="page++">下一页</button></div>
-<p>综合排序优先显示可推荐饰品，再按低挂刀比例 50%、高成交量 25%、低波动 25% 排序。缺少数据不评分。点击任一行查看回测。报价年龄依次为买入平台和 Steam，橙色表示超时或时间异常。超时报价只供参考。筛选项“仅看时效内”只影响排行榜。</p></template>
+<p>点击星标加入本机自选。未省钱占比为历史比例达到或超过 100% 的样本占比，不代表未来概率。综合排序优先显示可推荐饰品，再按低挂刀比例 50%、高成交量 25%、低波动 25% 排序。缺少数据不评分。点击任一行查看回测。报价年龄依次为买入平台和 Steam，橙色表示超时或时间异常。超时报价只供参考。筛选项“仅看时效内”只影响排行榜。</p></template>
 <template v-if="tab===1&&active"><div class="finder panel">
 <label for="findskin">搜索饰品</label><input id="findskin" type="search" autocomplete="off" v-model="query" placeholder="输入中文、英文或磨损，例如 红线 久经、AK47、反冲" @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)" @keydown.enter.prevent="!$event.isComposing&&pick(suggestions[position])" @keydown.esc="query=''">
 <div v-if="query.trim()" class="matches"><small>{{matches.length?'找到 '+matches.length+' 件 · 最多显示 8 个，↑ ↓ 选择，回车确认':'没有匹配的饰品，请尝试其他关键词'}}</small>
 <button v-for="(r,i) in suggestions" :key="r.name" :class="{chosen:i===position}" @click="pick(r)"><span>{{r.title}}</span><span>{{r.cn}}</span><small>{{r.samples}} 组</small></button></div>
 <select aria-label="选择回测饰品" :value="query.trim()?'':active.name" @change="pick(rows.find(r=>r.name===$event.target.value))"><option v-if="query.trim()" disabled value="">从 {{matches.length}} 个结果中选择</option><option v-for="r in matches" :value="r.name">{{r.title}}</option></select>
 <small>回测覆盖 {{health.history}} / {{rows.length}} 件达到 20 组，{{complete}} 件满 90 组。仅统计当前买入平台。</small></div>
-<div class="panel verify"><div class="actions"><b>{{active.cn||active.title}}</b><span>{{active.name}}</span><button :disabled="pending" @click="verify(active)">{{pending?'正在核价…':'查 Steam 售价与求购价'}}</button></div>
+<div class="panel verify"><div class="actions"><b>{{active.cn||active.title}}</b><span>{{active.name}}</span><button @click="star(active.name)">{{saved.includes(active.name)?'★ 已自选':'☆ 加自选'}}</button><button @click="startEntry('alert',active)">设置提醒</button><button @click="startEntry('trade',active)">记买入</button><button @click="fillCalc(active)">带入计算器</button><button :disabled="pending" @click="verify(active)">{{pending?'正在核价…':'查 Steam 售价与求购价'}}</button></div>
 <small>单次核价只向 <a href="https://skinpricer.com/api-docs/cs2-steam-order" target="_blank" rel="noreferrer">SkinPricer</a> 发送该饰品的公开英文名。按 MarketDB 社区市场汇率折算，自动更新本页推荐。</small>
 <p v-if="err&&active.name===lastName" class="amber">{{err}}</p>
 <template v-else-if="book&&book.name===active.name">
@@ -65,15 +73,86 @@
 </template></div>
 
 <div class="cards"><article><small>当前比例 · {{plat(active.buy.platform)}}</small><strong>{{active.ratio}}%</strong>{{good(active)?'报价在时效内':'报价已过期，需复核'}}</article><article><small>历史平均比例</small><strong>{{active.avg?active.avg+'%':'—'}}</strong>{{active.samples}} / 90 组 · 缺 {{90-active.samples}} 组</article><article><small>历史最差比例</small><strong>{{curve.length?Math.max(...curve.map(h=>h[1]))+'%':'—'}}</strong>比例超过 100% 表示亏损</article></div>
-<div class="panel pad"><h2>七天挂刀比例 · 按买入日排列</h2><div id="chart"><p v-if="!curve.length">{{loading?'读取日线中':'暂无可配对的历史数据'}}</p></div><p>最近 90 个已结束的卖出日。按北京时间，使用 {{plat(active.buy.platform)}} 当日收盘报价和七个自然日后 Steam 收盘报价，断点表示缺少配对报价，不参与均值。悬停查看买卖价。</p></div>
+<div class="panel pad"><h2>七天挂刀比例 · 按买入日排列</h2><p>未省钱占比 <b :class="active.missRate>=20?'amber':'green'">{{pct(active.missRate)}}</b> · 共 {{active.missed}} 组买入价不低于七天后预计到账。</p><div id="chart"><p v-if="!curve.length">{{loading?'读取日线中':'暂无可配对的历史数据'}}</p></div><p>最近 90 个已结束的卖出日。按北京时间，使用 {{plat(active.buy.platform)}} 当日收盘报价和七个自然日后 Steam 收盘报价，断点表示缺少配对报价，不参与均值。悬停查看买卖价。</p></div>
+<details class="panel pad records"><summary>逐日回测明细 · {{curve.length}} 组</summary>
+<label><input type="checkbox" v-model="badOnly"> 只看未省钱的记录</label>
+<div class="scroll"><table><thead><tr><th>买入日</th><th>买入价</th><th>卖出日</th><th>Steam 售价</th><th>预计到账</th><th>挂刀比例</th></tr></thead>
+<tbody><tr v-for="h in historyRows" :key="h[0]"><td>{{h[0]}}</td><td>{{money(h[2]*100)}}</td><td>{{exitDay(h[0])}}</td><td>{{money(h[3]*100)}}</td><td>{{money(proceeds(Math.round(h[3]*100)))}}</td><td :class="h[1]>=100?'amber':'green'">{{h[1]}}%</td></tr></tbody></table>
+<p v-if="!historyRows.length">没有匹配记录</p></div></details>
 <div class="bar"><h2>各平台报价</h2><a :href="steamLink(active.name)" rel="noreferrer" target="_blank">前往 Steam 核对在售价 ↗</a></div>
 <div class="panel pad"><b>{{active.name}}</b><p>{{reason(active)||'报价与历史条件达标，仍需核对库存和手续费'}} · {{plat(active.buy.platform)}} 买入 {{stamp(active.buy.updateTime)}} · Steam 卖价 {{stamp(active.steam.updateTime)}}</p></div><p>Steam 24h 成交 {{known(active)?active.sold.toLocaleString()+' 件':'未知'}} · 日波动率 {{active.vol==null?'样本不足':active.vol+'%'}} · 销量源更新 {{active.soldAt?new Date(active.soldAt*1000).toLocaleString():'未覆盖'}}</p><div class="panel scroll"><table><tr v-for="v in [...active.offers,active.steam]"><td>{{plat(v.platform)}} · {{v.source||'SteamDT'}}</td><td>{{money(v.sellPrice*100)}}</td><td>在售 {{v.sellCount}} 件</td><td>{{stamp(v.updateTime)}}</td><td :class="{amber:age(v)>(v.platform==='STEAM'?3600:900)}">{{ago(v)}}前</td></tr></table></div></template>
 <template v-if="tab===2"><div class="panel pad inputs"><label>目标余额（元）<input type="number" v-model.number="game" min="0" max="2000"></label><label>已有余额（元）<input type="number" v-model.number="wallet" min="0"></label><label>每种最多购买（件）<input type="number" min="1" max="50" v-model.number="limit"></label><label>到账下调（%）<input type="number" min="0" max="30" v-model.number="drop"></label></div>
 <div class="filters"><select v-model="balanced"><option :value="true">优先高流动、低波动</option><option :value="false">优先最低现金成本</option></select><small>{{eligible.length}} 件符合推荐条件 · 清单只展示优化后选中的商品。均衡模式对高波动和低销量增加权重，显示金额仍按实价计算。</small></div>
 <template v-if="result"><div class="cards"><article class="hero"><small>预计现金成本</small><strong>{{money(result.cost)}}</strong>比直接补足少花 {{money(need-result.cost)}}</article><article><small>下调后新增余额</small><strong>{{money(result.sum)}}</strong>超出目标 {{money(result.sum-need)}}</article><article><small>需要补足</small><strong>{{money(need)}}</strong>按当前报价组合</article></div>
-<div class="panel scroll"><table><tr><th>购买清单</th><th>平台</th><th>24h 成交</th><th>日波动</th><th>卖出参考</th><th>单价</th><th>数量</th><th>花费</th></tr><tr v-for="{r,num} in result.items" @click="detail(r)"><td>{{r.title}}</td><td>{{plat(r.buy.platform)}}<small class="source">{{r.buy.source||'SteamDT'}}</small></td><td>{{r.sold}}</td><td>{{r.vol}}%</td><td>{{money(r.steam.sellPrice*100)}} · {{r.ratio}}%<small class="source">{{r.steam.source||"SteamDT"}}</small></td><td>{{money(r.cost)}}</td><td>{{num}}</td><td>{{money(r.cost*num)}}</td></tr></table></div></template>
-<p class="amber" v-else>{{need<=0?'当前余额已足够。':'未找到符合条件的组合。求购模式请先核价，并检查档位数量、预算与筛选条件。'}}</p>
+<div class="panel scroll"><table><tr><th>购买清单</th><th>平台</th><th>24h 成交</th><th>日波动</th><th>卖出参考</th><th>单价</th><th>数量</th><th>花费</th></tr><tr v-for="{r,num} in result.items" @click="detail(r)"><td>{{r.title}}</td><td>{{plat(r.buy.platform)}}<small class="source">{{r.buy.source||'SteamDT'}}</small></td><td>{{r.sold}}</td><td>{{r.vol}}%</td><td>{{money(r.steam.sellPrice*100)}} · {{r.ratio}}%<small class="source">{{r.steam.source||"SteamDT"}}</small></td><td>{{money(r.cost)}}</td><td>{{num}}</td><td>{{money(r.cost*num)}} <button class="check" @click.stop="startEntry('trade',r,null,num)">记买入</button></td></tr></table></div></template>
+<p class="amber" v-else>{{wallet<0||game<0?'余额不能为负数。':need<=0?'当前余额已足够。':'未找到符合条件的组合。求购模式请先核价，并检查档位数量、预算与筛选条件。'}}</p>
 <p>补足范围 0.01 至 2000 元，单品 1 至 50 件，到账下调 0 至 30%。仅用有成交量和波动记录的时效内报价、至少 20 组回测且平均比例低于 100% 的饰品，排除表面淬火。按最低单价估算全部件数，购买前请核对该价位库存。</p></template>
+<section v-if="tab===3||tab===4" class="ledger">
+<div class="actions">
+<button class="cta" @click="startEntry(tab===3?'alert':'trade')">{{tab===3?'＋ 新建到价提醒':'＋ 记录买入'}}</button>
+<button @click="journalAction('desktop')" :disabled="pendingSave">Windows 桌面通知 · {{journal.desktop?'已开启':'已关闭'}}</button>
+<small>仅本机保存 · 无需登录 Steam · 不会自动交易</small>
+</div>
+<p class="amber" v-if="journalError">{{journalError}}</p><p class="green" v-if="note">{{note}}</p>
+<form v-if="form" class="panel pad editor" @submit.prevent="saveEntry">
+<h2>{{form.op==='sell'?'记录卖出':form.id?'编辑记录':form.op==='alert'?'创建提醒':'买入批次'}}　{{form.name?title(form.name):'请选择饰品'}}</h2>
+<template v-if="form.op!=='sell'">
+<input class="pick" type="search" v-model="itemQuery" placeholder="按中英文名搜索，点击选择饰品" @keydown.enter.prevent="choices.length&&selectItem(choices[0])">
+<div class="options" v-if="itemQuery||!form.name">
+<button type="button" v-for="r in choices" @click="selectItem(r)">{{r.title}} · {{r.cn||r.name}}</button><small v-if="!choices.length">没有匹配的饰品</small></div>
+</template>
+<div v-if="form.op==='alert'" class="ranges">
+<label>触发条件<select v-model="form.metric" @change="form.value=''"><option v-for="(v,k) in labels" :value="k">{{v}}</option></select></label>
+<label>目标值（{{form.metric==='ratio'?'%':'元'}}）<input required type="number" min="0.01" step="0.01" v-model.number="form.value"></label>
+</div>
+<template v-if="form.op==='trade'">
+<div class="ranges">
+<label>买入平台<input required maxlength="40" v-model="form.platform"></label>
+<label>含费用单价（元）<input required type="number" min="0.01" step="0.01" v-model.number="form.unit"></label>
+<label>买入数量<input required type="number" min="1" max="100000" step="1" v-model.number="form.qty"></label>
+<label>买入时间<input required type="datetime-local" v-model="form.bought" @change="resetUnlock"></label>
+<label>预计解锁时间<input required type="datetime-local" v-model="form.unlock"></label>
+</div>
+<p>合计 {{money(Math.round(form.unit*100)*form.qty)}} · 默认买入后七天，请按 Steam 库存显示的时间修正。预填价格请换成实际付款单价。</p>
+</template>
+<div v-if="form.op==='sell'" class="ranges">
+<label>本次卖出数量<input required type="number" min="1" step="1" v-model.number="form.qty"></label>
+<label>本次扣费后总到账（元）<input required type="number" min="0.01" step="0.01" v-model.number="form.amount"></label>
+<label>卖出时间<input required type="datetime-local" v-model="form.time"></label>
+</div>
+<button class="cta" :disabled="pendingSave||!form.name">保存</button> <button type="button" @click="form=null">取消</button>
+</form>
+<template v-if="tab===3">
+<p>服务运行时每 15 秒检查本地行情。买入价要求 15 分钟内更新，Steam 在售价要求 60 分钟内更新。后台不使用临时手动核价。首次达标即提醒，离开目标区间后再达标才重复提醒。</p>
+<p v-if="!auto" class="amber">行情自动更新已关闭，到价提醒会等待有效报价。解锁提醒仍可使用。</p>
+<h2>监控条件 · {{journal.alerts.length}}</h2>
+<div class="panel pad" v-if="!journal.alerts.length">从挂刀排行点击「提醒」，或在这里新建条件。</div>
+<div v-for="a in journal.alerts" :key="a.id" class="line panel">
+<div><b>{{title(a.name)}}</b><small>{{labels[a.metric]}} {{a.metric==='ratio'?(a.value/100).toFixed(2)+'%':money(a.value)}}</small></div>
+<div>当前 · {{liveValue(a)}}<small>{{!a.enabled?'已暂停':a.hit?'上次有效检查已达标':'监控中'}}</small></div>
+<div class="actions"><button @click="journalAction('toggle',a)">{{a.enabled?'暂停':'启用'}}</button><button @click="startEntry('alert',null,a)">编辑</button><button @click="journalAction('deleteAlert',a)">删除</button></div></div>
+<div class="bar"><h2>提醒记录 · {{unread.length}} 条未读</h2><button :disabled="!unread.length" @click="journalAction('read')">全部已读</button></div>
+<p v-if="!journal.events.length">暂无提醒。到价和解锁消息会保存在这里，最多保留 200 条。</p>
+<div v-for="e in journal.events" :key="e.id" class="line panel"><div><b :class="{green:!e.read}">{{e.read?'':'● '}}{{title(e.name)}}</b><small>{{stamp(e.time)}}</small></div><span>{{e.text}}</span><button @click="e.kind==='unlock'?tab=4:detail({name:e.name})">{{e.kind==='unlock'?'查看持仓':'查看行情'}}</button></div>
+</template>
+<template v-if="tab===4">
+<div class="cards"><article class="hero"><small>未售成本 · {{totals.left}} 件</small><strong>{{money(totals.open)}}</strong>{{totals.ready}} 件到达预计解锁时间</article>
+<article><small>实际到账 · 已售部分</small><strong>{{money(totals.amount)}}</strong>对应成本 {{money(totals.cost)}}</article>
+<article><small>已售部分节省金额</small><strong :class="totals.profit<0?'amber':'green'">{{money(totals.profit)}}</strong>实际挂刀比例 {{totals.amount?(100*totals.cost/totals.amount).toFixed(2)+'%':'—'}}</article></div>
+<div class="quick"><button v-for="sf in ['全部','锁定中','待出售','已售完']" :class="{chosen:filterState===sf}" @click="filterState=sf">{{sf}}</button></div>
+<div v-if="!filteredTrades.length" class="panel pad">暂无对应批次。记录买入后可在这里跟踪解锁时间和实际到账。</div>
+<article v-for="t in filteredTrades" :key="t.id" class="batch">
+<div class="line"><div><b>{{title(t.name)}}</b><small>{{t.platform}} · {{stamp(t.bought)}} 买入</small></div>
+<div>单价 {{money(t.unit)}} × {{t.qty}} 件<small>剩余 {{t.left}} 件 · 未售成本 {{money(t.open)}}</small></div>
+<div><b :class="t.state==='锁定中'?'amber':'green'">{{t.left?remainingText(t.unlock,clock):'已售完'}}</b><small>{{stamp(t.unlock)}} 预计解锁</small></div>
+<div class="actions"><button v-if="t.state==='待出售'" class="cta" @click="startEntry('sell',null,t)">记卖出</button><button @click="startEntry('trade',null,t)">编辑</button><button @click="journalAction('deleteTrade',t)">删除</button></div></div>
+<details v-if="t.sold"><summary>已售 {{t.sold}} 件 · 到账 {{money(t.amount)}} · 节省 {{money(t.profit)}} · 实际比例 {{(100*t.cost/t.amount).toFixed(2)}}%</summary>
+<p v-for="sale in t.sales">{{stamp(sale.time)}}　卖出 {{sale.qty}} 件　实际到账 {{money(sale.amount)}}</p>
+<button @click="journalAction('undoSale',t)">撤销最后一笔卖出</button></details>
+</article>
+<p>所有时间按本机时区显示。倒计时仅作提醒，以 Steam 实际可出售时间为准。节省金额按钱包到账减已售部分的购买成本计算，不代表可提现利润。</p>
+</template>
+</section>
 <footer><p>销量依据 <a href="https://openskin.dev/" target="_blank" rel="noreferrer">OpenSkin</a> 的 Steam 24 小时成交件数。统计存在延迟，超过 48 小时视为未知。SteamDT 人民币卖价与手动核价按时间择新。买入平台按 SteamDT 和 OpenSkin 原币人民币报价择新，优先选择 15 分钟内的最低售价。Steam 卖价超过 60 分钟不推荐。最近 30 天至少 20 组相邻日收盘对数收益用于计算日波动率。</p>
 <p>每行的销量时间来自数据源，不是下载时间。SteamDT 每批 100 件，约 11 分钟轮完；OpenSkin 全量快照约每 6 分钟检查，最近采集 {{meta.openat?new Date(meta.openat*1000).toLocaleString():'—'}}。历史日线按额度分批补齐，未完整覆盖前仅对已达标的商品计算推荐。</p>仅供比价 · Steam 手续费按卖家实收的 5% 和 10% 分别向下取整、各至少一分估算。实际到账以 Steam 为准。报价不代表成交，购买前核对库存、发货及交易保护时间。</footer>
 </main><script src="vue.js"></script><script src="echarts.js"></script><script src="app.js"></script></body></html>
