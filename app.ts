@@ -121,6 +121,19 @@ createApp({setup(){
  }))
  const stamp=(t:number)=>t?new Date(t*1000).toLocaleString('zh-CN',{hour12:false}):'未知'
  const steamLink=(n:string)=>'https://steamcommunity.com/market/listings/730/'+encodeURIComponent(n)
+ const viewer=ref(null),previewName=ref(''),broken=ref({})
+ const itemsByName=computed(()=>new Map(rows.value.map((r:any)=>[r.name,r])))
+ const product=(n:string)=>itemsByName.value.get(n)
+ const preview=computed(()=>product(previewName.value))
+ const buyLink=(r:any,p:string)=>p==='STEAM'?steamLink(r.name):r?.links?.[p]||''
+ const hasPic=(r:any)=>r?.icon&&!broken.value[r.icon]
+ function enlarge(r:any){
+  if(!r)return
+  previewName.value=r.name
+  nextTick(()=>{if(viewer.value&&!viewer.value.open)viewer.value.showModal()})
+ }
+ function unavailable(r:any){if(r?.icon)broken.value[r.icon]=true}
+
  const health=computed(()=>{
   let sell=0,buy=0,both=0,history=0
   for(const r of rows.value){
@@ -234,6 +247,6 @@ createApp({setup(){
   }finally{if(id===sequence){loading.value=false;nextTick(plot)}}
  })
  onMounted(()=>{load();window.addEventListener('resize',()=>chart?.resize());setInterval(()=>{now.value=Date.now()/1000;if(busy.value)load()},3000);setInterval(()=>{if(!busy.value&&!document.hidden)load()},30000)})
- return {...useJournal(tab,raw,plat),proceeds,targetPct,target,pct,maxMiss,saved,star,favOnly,fillCalc,storageWarning,badOnly,historyRows,exitDay,checks,lastName,last,err,mode,costInput,saleInput,calc,ratioLabel,usd,query,position,matches,suggestions,pick,move,verify,book,pending,complete,age,health,stamp,steamLink,onlyReady,reason,strict,meta,page,pages,visible,defaults,curve,loading,excluded,gunOnly,minPrice,maxPrice,minSold,maxVol,auto,balanced,score,known,pool,eligible,coverage,next,toggle,all,preset,
+ return {viewer,previewName,preview,product,hasPic,enlarge,unavailable,buyLink,...useJournal(tab,raw,plat),proceeds,targetPct,target,pct,maxMiss,saved,star,favOnly,fillCalc,storageWarning,badOnly,historyRows,exitDay,checks,lastName,last,err,mode,costInput,saleInput,calc,ratioLabel,usd,query,position,matches,suggestions,pick,move,verify,book,pending,complete,age,health,stamp,steamLink,onlyReady,reason,strict,meta,page,pages,visible,defaults,curve,loading,excluded,gunOnly,minPrice,maxPrice,minSold,maxVol,auto,balanced,score,known,pool,eligible,coverage,next,toggle,all,preset,
  tab,rows,active,selected,list,kind,search,sort,detail,status,updated,start,valid,fresh,best,refresh,countdown,busy,good,ago,plat,money,game,wallet,limit,drop,need,result}
 }}).mount('#app')

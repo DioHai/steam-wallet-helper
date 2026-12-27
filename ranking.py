@@ -1,6 +1,6 @@
 import time,datetime,statistics,math,sqlite3,json
 from contextlib import closing
-import feed,liquidity,monitor,universe
+import feed,liquidity,monitor,universe,products
 from pathlib import Path
 CN_FILE=Path(__file__).with_name('names.zh.json')
 CN=json.loads(CN_FILE.read_text(encoding='utf8')) if CN_FILE.exists() else {}
@@ -34,6 +34,7 @@ def report():
  stamp,quotes=cache.get('quotes',(0,{}))
  openat,extra=cache.get('open',(0,{}))
  watch=cache['watch'][1]
+ catalog=cache.get('products',(0,{}))[1]
  now=int(time.time())
  today=(now+28800)//86400
  rows=[]
@@ -57,7 +58,8 @@ def report():
   received=net(st['sellPrice'])
   if not received:continue
   backup=any(v['sellPrice']<best['sellPrice'] and now-(v.get('updateTime') or 0)>900 for v in offers)
-  rows.append(dict(name=name,title=display(name),cn=CN.get(name,''),offers=offers,steam=st,buy=best,net=received,cost=round(best['sellPrice']*100),
+  meta=catalog.get(name,{})
+  rows.append(dict(name=name,icon=meta.get('icon',''),links=products.links(name,q,meta),title=display(name),cn=CN.get(name,''),offers=offers,steam=st,buy=best,net=received,cost=round(best['sellPrice']*100),
       samples=len(h),avg=round(statistics.mean(a[1] for a in h),2) if h else None,
       ratio=round(best['sellPrice']*10000/received,2),case=name.endswith(' Case'),gun=universe.gun(name),
       missed=missed,missRate=100*missed/len(h) if h else None,

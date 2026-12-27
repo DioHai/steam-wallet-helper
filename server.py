@@ -8,17 +8,18 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 import feed,liquidity
 import monitor,ranking,json
-import orderbook,walletfx,journal
+import orderbook,walletfx,journal,products
 from fastapi.middleware.gzip import GZipMiddleware
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 app.include_router(journal.router)
+app.include_router(products.router)
 app.add_middleware(GZipMiddleware,minimum_size=1500,compresslevel=3)
 @app.middleware('http')
 async def local(req:Request,handler):
  if req.headers.get('host') not in ('127.0.0.1:8765','localhost:8765'):return JSONResponse({},403)
  if req.method=='POST' and req.headers.get('origin')!='http://'+req.headers['host']:return JSONResponse({},403)
  res=await handler(req)
- res.headers['Cache-Control']='no-store'
+ res.headers.setdefault('Cache-Control','no-store')
  return res
 @app.post('/book')
 def book(name:str):

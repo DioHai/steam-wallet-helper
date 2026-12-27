@@ -26,12 +26,21 @@ def pick(items):
   return (price<=10, -(sold or 0),-stamp,n)
  guns=sorted([n for n,(v,t,q) in items.items() if gun(n) and q and v and time.time()-t<172800 and 'Case Hardened' not in n],key=rank)
  return list(dict.fromkeys(list(feed.names)+guns))[:1000]
+class Catalog(dict):
+ pass
 def loadraw():
  r=requests.get(URL,timeout=45,headers={'Accept-Encoding':'gzip'},allow_redirects=False)
  if r.status_code!=200:raise ValueError('OpenSkin HTTP '+str(r.status_code))
- return slim(r.json()['data'])
+ raw=r.json()['data']
+ items=Catalog(slim(raw))
+ items.raw={n:{'links':v.get('links'),'icon_url':v.get('icon_url')} for n,v in raw.items()}
+ return items
 def snapshot(items,watch):
  feed.save('open',{n:items[n] for n in watch if n in items})
+ if hasattr(items,'raw'):
+  import products
+  products.store(items.raw,watch)
+  items.raw={}
 if __name__=='__main__':
  if 'watch' in feed.read():raise SystemExit('已有监控名单，已保留现有配置。')
  items=loadraw()

@@ -17,3 +17,4 @@ runtime/
 .DS_Store
 .idea/
 .vscode/
+image-cache/
