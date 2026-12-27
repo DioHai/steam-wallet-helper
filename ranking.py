@@ -1,6 +1,6 @@
 import time,datetime,statistics,math,sqlite3,json
 from contextlib import closing
-import feed,liquidity,monitor,universe,products
+import feed,liquidity,monitor,universe,products,timing
 from pathlib import Path
 CN_FILE=Path(__file__).with_name('names.zh.json')
 CN=json.loads(CN_FILE.read_text(encoding='utf8')) if CN_FILE.exists() else {}
@@ -60,7 +60,7 @@ def report():
   backup=any(v['sellPrice']<best['sellPrice'] and now-(v.get('updateTime') or 0)>900 for v in offers)
   meta=catalog.get(name,{})
   rows.append(dict(name=name,icon=meta.get('icon',''),links=products.links(name,q,meta),title=display(name),cn=CN.get(name,''),offers=offers,steam=st,buy=best,net=received,cost=round(best['sellPrice']*100),
-      samples=len(h),avg=round(statistics.mean(a[1] for a in h),2) if h else None,
+      windows=timing.summarize(b,s,today,net),samples=len(h),avg=round(statistics.mean(a[1] for a in h),2) if h else None,
       ratio=round(best['sellPrice']*10000/received,2),case=name.endswith(' Case'),gun=universe.gun(name),
       missed=missed,missRate=100*missed/len(h) if h else None,
       sold=sold,soldAt=seen,vol=liquidity.volatility(s,today),backup=backup))

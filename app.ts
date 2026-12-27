@@ -114,7 +114,22 @@ createApp({setup(){
   if(r.ratio>=100)return '无折扣'
   return ''
  }
- const list=computed(()=>pool.value.filter((r:any)=> (!onlyReady.value||!reason(r))&&(!fresh.value||good(r))&&(kind.value=='全部'||(kind.value=='武器箱'?r.case:r.gun))&&(r.name+r.title+(r.cn||'')+plat(r.buy.platform)).toLowerCase().includes(search.value.trim().toLowerCase())).sort((a:any,b:any)=>{
+ const adviceFilter=ref('')
+ const signals=computed(()=>{
+  const map=new Map()
+  for(const r of rows.value)map.set(r.name,timingSignal(r,now.value))
+  return map
+ })
+ const advice=(r:any)=>signals.value.get(r.name)||timingSignal(r,now.value)
+ const signalTotal=computed(()=>pool.value.filter((r:any)=>advice(r).rank===0).length)
+ const changePct=(v:number,base:number)=>base?((v>base?'+':'')+((v/base-1)*100).toFixed(1)+'%'):'—'
+ const list=computed(()=>pool.value.filter((r:any)=> (!adviceFilter.value||advice(r).label===adviceFilter.value)&&(!onlyReady.value||!reason(r))&&(!fresh.value||good(r))&&(kind.value=='全部'||(kind.value=='武器箱'?r.case:r.gun))&&(r.name+r.title+(r.cn||'')+plat(r.buy.platform)).toLowerCase().includes(search.value.trim().toLowerCase())).sort((a:any,b:any)=>{
+   if(sort.value==='gap'){
+    const ca=advice(a).cap,cb=advice(b).cap
+    if(!ca||!cb)return Number(!ca)-Number(!cb)||a.ratio-b.ratio
+    return (a.cost-ca)-(b.cost-cb)||a.ratio-b.ratio
+   }
+   if(sort.value==='timing')return advice(a).rank-advice(b).rank||a.ratio-b.ratio
    if(sort.value==='score')return Number(!reason(b))-Number(!reason(a))||Number(good(b))-Number(good(a))||(score(b)??-1)-(score(a)??-1)||a.ratio-b.ratio
    if(sort.value==='sold')return (b.sold??-1)-(a.sold??-1)
    return (a[sort.value]??Infinity)-(b[sort.value]??Infinity)
@@ -146,12 +161,12 @@ createApp({setup(){
  })
  const valid=computed(()=>list.value.filter(good))
  const eligible=computed(()=>(mode.value==="bid"&&tab.value===2?pool.value.map(bidRow).filter(Boolean):pool.value).filter((r:any)=>!reason(r)).map((r:any)=>({...r,penalty:balanced.value?Math.round(r.net*(.005*r.vol+.05*(1-Math.min(1,Math.log10(1+r.sold)/4)))):0})))
- const all=()=>{favOnly.value=false;maxMiss.value='';onlyReady.value=false;strict.value=false;gunOnly.value=false;minPrice.value=0;maxPrice.value='';minSold.value=0;maxVol.value='';fresh.value=false;kind.value='全部';search.value=''}
+ const all=()=>{adviceFilter.value='';favOnly.value=false;maxMiss.value='';onlyReady.value=false;strict.value=false;gunOnly.value=false;minPrice.value=0;maxPrice.value='';minSold.value=0;maxVol.value='';fresh.value=false;kind.value='全部';search.value=''}
  const preset=()=>{all();strict.value=true;gunOnly.value=true;minPrice.value=10;minSold.value=20;maxVol.value=8;sort.value='score'}
  const defaults=()=>{all();minPrice.value=1;minSold.value=20;maxVol.value=8;sort.value='score'}
  const pages=computed(()=>Math.max(1,Math.ceil(list.value.length/40)))
  const visible=computed(()=>list.value.slice((page.value-1)*40,page.value*40))
- watch([favOnly,maxMiss,minPrice,maxPrice,minSold,maxVol,strict,gunOnly,onlyReady,kind,search,sort,fresh],()=>page.value=1)
+ watch([adviceFilter,favOnly,maxMiss,minPrice,maxPrice,minSold,maxVol,strict,gunOnly,onlyReady,kind,search,sort,fresh],()=>page.value=1)
  watch(pages,()=>page.value=Math.min(page.value,pages.value))
  const excluded=computed(()=>{
    const count=[0,0,0,0]
@@ -247,6 +262,14 @@ createApp({setup(){
   }finally{if(id===sequence){loading.value=false;nextTick(plot)}}
  })
  onMounted(()=>{load();window.addEventListener('resize',()=>chart?.resize());setInterval(()=>{now.value=Date.now()/1000;if(busy.value)load()},3000);setInterval(()=>{if(!busy.value&&!document.hidden)load()},30000)})
- return {viewer,previewName,preview,product,hasPic,enlarge,unavailable,buyLink,...useJournal(tab,raw,plat),proceeds,targetPct,target,pct,maxMiss,saved,star,favOnly,fillCalc,storageWarning,badOnly,historyRows,exitDay,checks,lastName,last,err,mode,costInput,saleInput,calc,ratioLabel,usd,query,position,matches,suggestions,pick,move,verify,book,pending,complete,age,health,stamp,steamLink,onlyReady,reason,strict,meta,page,pages,visible,defaults,curve,loading,excluded,gunOnly,minPrice,maxPrice,minSold,maxVol,auto,balanced,score,known,pool,eligible,coverage,next,toggle,all,preset,
+ const ledger=useJournal(tab,raw,plat)
+ function alertAtTarget(r:any){
+  const target=advice(r).cap
+  if(!target)return
+  ledger.startEntry('alert',r)
+  ledger.form.value.metric='cost'
+  ledger.form.value.value=target/100
+ }
+ return {viewer,previewName,preview,product,hasPic,enlarge,unavailable,buyLink,...ledger,adviceFilter,advice,signalTotal,changePct,alertAtTarget,proceeds,targetPct,target,pct,maxMiss,saved,star,favOnly,fillCalc,storageWarning,badOnly,historyRows,exitDay,checks,lastName,last,err,mode,costInput,saleInput,calc,ratioLabel,usd,query,position,matches,suggestions,pick,move,verify,book,pending,complete,age,health,stamp,steamLink,onlyReady,reason,strict,meta,page,pages,visible,defaults,curve,loading,excluded,gunOnly,minPrice,maxPrice,minSold,maxVol,auto,balanced,score,known,pool,eligible,coverage,next,toggle,all,preset,
  tab,rows,active,selected,list,kind,search,sort,detail,status,updated,start,valid,fresh,best,refresh,countdown,busy,good,ago,plat,money,game,wallet,limit,drop,need,result}
 }}).mount('#app')
